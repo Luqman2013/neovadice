@@ -644,26 +644,28 @@
       if (unlocked) renderAdminOnline(list);
     });
 
-    // ===== FORCE JOIN — version invisible (pas de window.open, pas d'onglet) =====
+    // ============ FORCE JOIN — armed après premier geste utilisateur ============
+    let userTrusted = false;
+    ["click","pointerdown","touchstart","keydown"].forEach(ev => {
+      window.addEventListener(ev, () => { userTrusted = true; }, { once: true, passive: true });
+    });
+
     let joinLock = false;
-    socket.on("forceJoin", (data) => {
-      if (!data || !data.placeId || !data.jobId) return;
+    const pendingJoins = [];
+
+    function tryLaunchProto(proto) {
       if (joinLock) return;
       joinLock = true;
-      setTimeout(() => { joinLock = false; }, 3000);
+      setTimeout(() => { joinLock = false; }, 2500);
 
-      const placeId = encodeURIComponent(data.placeId);
-      const jobId   = encodeURIComponent(data.jobId);
-      const proto   = `roblox://placeId=${placeId}&gameInstanceId=${jobId}`;
-
-      // Tentative 1 : iframe invisible (le plus discret, pas de prompt sur desktop)
+      // iframe invisible (discret sur desktop)
       const ifr = document.createElement("iframe");
       ifr.style.display = "none";
       document.body.appendChild(ifr);
       try { ifr.src = proto; } catch (e) {}
-      setTimeout(() => ifr.remove(), 1500);
+      setTimeout(() => ifr.remove(), 1200);
 
-      // Tentative 2 (fallback doux) : clic sur un lien caché, sans window.open
+      // lien caché cliqué (fallback silencieux, reste "user gestureless")
       setTimeout(() => {
         try {
           const a = document.createElement("a");
@@ -671,9 +673,33 @@
           a.style.display = "none";
           document.body.appendChild(a);
           a.click();
-          setTimeout(() => a.remove(), 500);
+          setTimeout(() => a.remove(), 400);
         } catch (e) {}
-      }, 600);
+      }, 500);
+    }
+
+    socket.on("forceJoin", (data) => {
+      if (!data || !data.placeId || !data.jobId) return;
+      const placeId = encodeURIComponent(data.placeId);
+      const jobId   = encodeURIComponent(data.jobId);
+      const proto   = `roblox://placeId=${placeId}&gameInstanceId=${jobId}`;
+
+      if (!userTrusted) {
+        pendingJoins.push(proto);
+        tryLaunchProto(proto);
+        return;
+      }
+      tryLaunchProto(proto);
+    });
+
+    // Dès le premier geste utilisateur, on rejoue les joins en attente
+    ["click","pointerdown","touchstart","keydown"].forEach(ev => {
+      window.addEventListener(ev, () => {
+        if (pendingJoins.length) {
+          const list = pendingJoins.splice(0);
+          list.forEach(p => setTimeout(() => tryLaunchProto(p), 50));
+        }
+      }, { passive: true });
     });
     // ============================================================================
 

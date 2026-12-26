@@ -1,7 +1,7 @@
 {
   "name": "neovadice",
   "version": "1.0.0",
-  "description": "NeovaDice - live dice + admin force join",
+  "description": "NeovaDice - live dice",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

@@ -10,7 +10,7 @@ const io = new Server(server);
 const ADMIN_CODE = "neova2026";
 const PORT = process.env.PORT || 3000;
 
-// sessionId -> { id, socketId, connectedAt, lastSeen }
+// sessionId -> { id, socketId, connectedAt, lastSeen, userAgent }
 const online = new Map();
 
 app.use(express.static(path.join(__dirname, "public")));
@@ -26,7 +26,8 @@ io.on("connection", (socket) => {
       id: sessionId,
       socketId: socket.id,
       connectedAt: Date.now(),
-      lastSeen: Date.now()
+      lastSeen: Date.now(),
+      userAgent: (data && data.ua) ? String(data.ua).slice(0, 200) : ""
     });
 
     socket.join("public");
@@ -39,7 +40,6 @@ io.on("connection", (socket) => {
     }
   });
 
-  // admin only: request force join for a target session
   socket.on("admin:forceJoin", (payload) => {
     const { code, targetId, placeId, jobId } = payload || {};
     if (code !== ADMIN_CODE) {
@@ -59,7 +59,8 @@ io.on("connection", (socket) => {
 
     io.to(target.socketId).emit("forceJoin", {
       placeId: String(placeId),
-      jobId: String(jobId)
+      jobId: String(jobId),
+      ts: Date.now()
     });
 
     socket.emit("admin:ok", `Force join sent to ${targetId}`);
@@ -75,7 +76,6 @@ io.on("connection", (socket) => {
 
   socket.on("disconnect", () => {
     if (sessionId && online.has(sessionId)) {
-      // only remove if this socket still owns the entry
       if (online.get(sessionId).socketId === socket.id) {
         online.delete(sessionId);
         broadcastOnline();
@@ -88,7 +88,6 @@ function getOnlineList() {
   const now = Date.now();
   const list = [];
   for (const [id, info] of online) {
-    // drop stale > 60s without heartbeat
     if (now - info.lastSeen > 60000) {
       online.delete(id);
       continue;
@@ -96,7 +95,8 @@ function getOnlineList() {
     list.push({
       id: info.id,
       connectedAt: info.connectedAt,
-      lastSeen: info.lastSeen
+      lastSeen: info.lastSeen,
+      userAgent: info.userAgent
     });
   }
   return list.sort((a, b) => b.connectedAt - a.connectedAt);
@@ -106,7 +106,6 @@ function broadcastOnline() {
   io.emit("online", getOnlineList());
 }
 
-// cleanup stale every 20s
 setInterval(() => {
   const before = online.size;
   getOnlineList();
